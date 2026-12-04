@@ -9,7 +9,7 @@ export function AppShell() {
   const [isCollapsedDesktop, setIsCollapsedDesktop] = useState(false);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--background)]">
+    <div className="flex h-dvh w-full overflow-hidden bg-[var(--background)]">
       {/* Sidebar navigation */}
       <Sidebar
         isOpenMobile={isOpenMobile}

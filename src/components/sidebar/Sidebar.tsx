@@ -110,11 +110,13 @@ export function Sidebar({
     return { pinnedList: pinned, recentList: recent };
   }, [filteredConversations, pinnedConversations]);
 
+  const isCollapsed = isCollapsedDesktop && !isOpenMobile;
+
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[var(--sidebar)] text-[var(--foreground)] border-r border-[var(--sidebar-border)] select-none">
       {/* Sidebar Header */}
       <div className="flex items-center justify-between p-4 border-b border-[var(--sidebar-border)]">
-        {!isCollapsedDesktop && (
+        {!isCollapsed && (
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-sky-500/20">
               <Bot className="w-4 h-4" />
@@ -133,7 +135,7 @@ export function Sidebar({
         {/* Desktop Collapse Toggle */}
         <button
           onClick={onToggleCollapseDesktop}
-          className="hidden md:flex p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors cursor-pointer"
+          className="hidden lg:flex p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors cursor-pointer"
           title={isCollapsedDesktop ? "Expand sidebar" : "Collapse sidebar"}
         >
           {isCollapsedDesktop ? (
@@ -143,10 +145,10 @@ export function Sidebar({
           )}
         </button>
 
-        {/* Mobile Close Button */}
+        {/* Mobile / Tablet Close Button */}
         <button
           onClick={onCloseMobile}
-          className="md:hidden p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors cursor-pointer"
+          className="lg:hidden p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors cursor-pointer"
           title="Close sidebar"
         >
           <X className="w-5 h-5" />
@@ -162,13 +164,13 @@ export function Sidebar({
           }}
           className={cn(
             "w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-medium text-xs shadow-sm shadow-sky-500/20 transition-all cursor-pointer active:scale-[0.98]",
-            isCollapsedDesktop && "md:px-2 md:justify-center"
+            isCollapsed && "lg:px-2 lg:justify-center"
           )}
           title="New Chat (Ctrl+K)"
         >
           <Plus className="w-4 h-4 flex-shrink-0" />
-          {!isCollapsedDesktop && <span>New Chat</span>}
-          {!isCollapsedDesktop && (
+          {!isCollapsed && <span>New Chat</span>}
+          {!isCollapsed && (
             <kbd className="hidden lg:inline-block ml-auto text-[10px] bg-sky-600/60 px-1.5 py-0.5 rounded text-sky-100 font-sans">
               ⌘K
             </kbd>
@@ -178,14 +180,14 @@ export function Sidebar({
 
       {/* Workspace Selector */}
       <div className="px-3 py-1">
-        <WorkspaceSelector isCollapsed={isCollapsedDesktop} />
+        <WorkspaceSelector isCollapsed={isCollapsed} />
       </div>
 
       {/* Search Bar */}
       <ConversationSearch
         value={searchQuery}
         onChange={setSearchQuery}
-        isCollapsed={isCollapsedDesktop}
+        isCollapsed={isCollapsed}
       />
 
       {/* Conversation List */}
@@ -193,7 +195,7 @@ export function Sidebar({
         {/* Pinned Conversations */}
         {pinnedList.length > 0 && (
           <div className="mb-2">
-            {!isCollapsedDesktop && (
+            {!isCollapsed && (
               <div className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold tracking-wider text-sky-500 uppercase">
                 <Pin className="w-3 h-3" />
                 <span>Pinned</span>
@@ -206,7 +208,7 @@ export function Sidebar({
                   conversation={conv}
                   isActive={conv.id === activeConversationId}
                   isPinned={true}
-                  isCollapsed={isCollapsedDesktop}
+                  isCollapsed={isCollapsed}
                   onSelect={selectConversation}
                   onDelete={deleteConversation}
                   onTogglePin={togglePinConversation}
@@ -219,7 +221,7 @@ export function Sidebar({
         )}
 
         {/* Recent Conversations */}
-        {!isCollapsedDesktop && (
+        {!isCollapsed && (
           <div className="px-2 py-1 text-[10px] font-semibold tracking-wider text-[var(--muted-foreground)] uppercase">
             {pinnedList.length > 0 ? "Recent Chats" : "Conversations"}
           </div>
@@ -238,7 +240,7 @@ export function Sidebar({
               conversation={conv}
               isActive={conv.id === activeConversationId}
               isPinned={false}
-              isCollapsed={isCollapsedDesktop}
+              isCollapsed={isCollapsed}
               onSelect={selectConversation}
               onDelete={deleteConversation}
               onTogglePin={togglePinConversation}
@@ -252,7 +254,7 @@ export function Sidebar({
       {/* Footer Section */}
       <div className="p-3 border-t border-[var(--sidebar-border)] space-y-2">
         {/* Quick Tools Bar (Voice Call, Workspace, Memory Hub, Backup & Settings) */}
-        {!isCollapsedDesktop && (
+        {!isCollapsed && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-1 text-xs">
               <button
@@ -302,19 +304,19 @@ export function Sidebar({
           </div>
         )}
 
-        {!isCollapsedDesktop && <ThemeToggle />}
+        {!isCollapsed && <ThemeToggle />}
 
         {/* User Status Bar with Clerk Profile & Logout */}
         <div
           className={cn(
             "flex items-center justify-between p-2 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs text-[var(--muted-foreground)] shadow-xs transition-all",
-            isCollapsedDesktop && "justify-center p-1.5 bg-transparent border-transparent"
+            isCollapsed && "justify-center p-1.5 bg-transparent border-transparent"
           )}
         >
           <div
             className={cn(
               "flex items-center gap-2.5 min-w-0 flex-1",
-              isCollapsedDesktop && "justify-center"
+              isCollapsed && "justify-center"
             )}
             title={userDisplayName + (userEmail ? ` (${userEmail})` : "")}
           >
@@ -331,7 +333,7 @@ export function Sidebar({
               </div>
             )}
 
-            {!isCollapsedDesktop && (
+            {!isCollapsed && (
               <div className="flex flex-col min-w-0 flex-1">
                 <span className="font-medium text-[var(--foreground)] truncate text-xs leading-tight">
                   {isLoaded ? userDisplayName : "Loading..."}
@@ -350,7 +352,7 @@ export function Sidebar({
             )}
           </div>
 
-          {!isCollapsedDesktop && (
+          {!isCollapsed && (
             <button
               onClick={() => signOut({ redirectUrl: "/sign-in" })}
               className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer flex-shrink-0 ml-1"
@@ -397,19 +399,19 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop Sidebar */}
+      {/* Desktop / Laptop Sidebar */}
       <aside
         className={cn(
-          "hidden md:block h-full transition-all duration-300 ease-in-out flex-shrink-0",
-          isCollapsedDesktop ? "w-16" : "w-64 lg:w-72"
+          "hidden lg:block h-full transition-all duration-300 ease-in-out flex-shrink-0",
+          isCollapsedDesktop ? "w-16" : "w-64 xl:w-72"
         )}
       >
         {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer Overlay */}
+      {/* Mobile & Tablet Drawer Overlay */}
       {isOpenMobile && (
-        <div className="md:hidden fixed inset-0 z-50 flex">
+        <div className="lg:hidden fixed inset-0 z-50 flex">
           {/* Backdrop */}
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"

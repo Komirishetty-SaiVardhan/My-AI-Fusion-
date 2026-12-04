@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useState, memo } from "react";
-import ReactMarkdown from "react-markdown";
+import React, { useState, useMemo, memo } from "react";
+import ReactMarkdown, { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+
+const REMARK_PLUGINS = [remarkGfm];
 import {
   Sparkles,
   User,
@@ -78,6 +80,252 @@ function ChatMessageComponent({ message, isLast }: ChatMessageProps) {
   const firstHeadingMatch = message.content.match(/^#+\s+(.+)$/m);
   const docTitle = firstHeadingMatch ? firstHeadingMatch[1].trim() : "My AI Document";
 
+  const sentimentProfile = useMemo(() => {
+    if (!isAssistant || message.status === "streaming" || message.content.length <= 20) {
+      return null;
+    }
+    return analyzeMessageSentiment(message.content);
+  }, [isAssistant, message.status, message.content]);
+
+  const proactiveSuggestions = useMemo(() => {
+    if (!isAssistant || !message.content || message.status === "streaming" || !isLast) {
+      return null;
+    }
+    return generateProactiveSuggestions(message.content);
+  }, [isAssistant, message.content, message.status, isLast]);
+
+  const markdownComponents = useMemo<Components>(
+    () => ({
+      p({ node, children, ...props }) {
+        const hasBlockChild =
+          node?.children?.some(
+            (child) =>
+              child.type === "element" &&
+              (child.tagName === "img" ||
+                child.tagName === "div" ||
+                child.tagName === "pre" ||
+                child.tagName === "table")
+          ) ||
+          React.Children.toArray(children).some(
+            (child) =>
+              React.isValidElement(child) &&
+              (typeof child.type === "function" ||
+                child.type === "div" ||
+                child.type === "pre")
+          );
+
+        if (hasBlockChild) {
+          return (
+            <div className="mb-3 last:mb-0 leading-relaxed" {...props}>
+              {children}
+            </div>
+          );
+        }
+        return (
+          <p className="mb-3 last:mb-0 leading-relaxed" {...props}>
+            {children}
+          </p>
+        );
+      },
+      pre({ children }) {
+        return <>{children}</>;
+      },
+      table({ children }) {
+        return (
+          <div className="w-full overflow-x-auto my-3 rounded-lg border border-[var(--border)]">
+            <table className="!my-0">{children}</table>
+          </div>
+        );
+      },
+      img({ src, alt }) {
+        if (!src) return null;
+        return <ImageCard src={String(src)} alt={alt} />;
+      },
+      code({ className, children, ...props }) {
+        const match = /language-(\w+)/.exec(className || "");
+        const rawCode = String(children).replace(/\n$/, "");
+        const isInline = !match && !String(children).includes("\n");
+
+        if (isInline) {
+          return (
+            <code className={className} {...props}>
+              {children}
+            </code>
+          );
+        }
+
+        if (match && (match[1] === "chart" || match[1] === "json")) {
+          const chartConfig = parseChartCodeBlock(rawCode);
+          if (chartConfig) {
+            return <ChartRenderer chartData={chartConfig} />;
+          }
+        }
+
+        if (
+          match &&
+          (match[1] === "handwritten" ||
+            match[1] === "handwriting" ||
+            match[1] === "handnote" ||
+            match[1] === "cursive" ||
+            match[1] === "notes")
+        ) {
+          const parsed = parseHandwrittenBlock(rawCode);
+          return (
+            <HandwrittenNoteCard
+              initialText={parsed.text}
+              initialPaper={parsed.paper}
+              initialInk={parsed.ink}
+              initialFont={parsed.font}
+              initialTitle={parsed.title || docTitle}
+            />
+          );
+        }
+
+        if (
+          match &&
+          (match[1] === "slides" ||
+            match[1] === "presentation" ||
+            match[1] === "slidedeck" ||
+            match[1] === "deck")
+        ) {
+          return <SlideDeckViewer rawContent={rawCode} initialTitle={docTitle} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "mindmap" || match[1] === "ideatree" || match[1] === "tree")
+        ) {
+          return <MindMapViewer rawContent={rawCode} initialTitle={docTitle} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "canvas" ||
+            match[1] === "diagram" ||
+            match[1] === "whiteboard" ||
+            match[1] === "flowchart")
+        ) {
+          return <InfiniteCanvas rawContent={rawCode} initialTitle={docTitle} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "debate" || match[1] === "experts" || match[1] === "panel")
+        ) {
+          return <DebateViewer rawContent={rawCode} initialTopic={docTitle} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "python-repl" ||
+            match[1] === "python-run" ||
+            match[1] === "pyodide" ||
+            match[1] === "repl")
+        ) {
+          return <PythonSandbox initialCode={rawCode} title={docTitle} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "flashcards" ||
+            match[1] === "quiz" ||
+            match[1] === "study" ||
+            match[1] === "deck")
+        ) {
+          return <FlashcardDeck rawContent={rawCode} initialTitle={docTitle} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "meeting-summary" ||
+            match[1] === "audio-summary" ||
+            match[1] === "minutes")
+        ) {
+          return <AudioMeetingViewer rawContent={rawCode} initialTitle={docTitle} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "deep-research" ||
+            match[1] === "research-report" ||
+            match[1] === "research-paper")
+        ) {
+          return <DeepResearchViewer rawContent={rawCode} initialTopic={docTitle} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "agent-task" ||
+            match[1] === "agent" ||
+            match[1] === "autonomous-task")
+        ) {
+          return <AgentTaskViewer rawMarkdown={rawCode} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "cognitive-stream" ||
+            match[1] === "thought-stream" ||
+            match[1] === "monologue")
+        ) {
+          return <CognitiveStreamViewer rawMarkdown={rawCode} defaultOpen={true} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "document-inspect" ||
+            match[1] === "doc-inspect" ||
+            match[1] === "pdf-inspect")
+        ) {
+          return <DocumentInspectorViewer rawMarkdown={rawCode} />;
+        }
+
+        if (
+          match &&
+          (match[1] === "workspace" ||
+            match[1] === "project-files" ||
+            match[1] === "project-workspace")
+        ) {
+          return (
+            <div className="my-3 p-4 rounded-2xl border border-blue-500/30 bg-blue-950/20 text-white space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <FileCode className="w-5 h-5 text-blue-400" />
+                  <span className="font-semibold text-xs text-blue-300">
+                    Multi-File Project Workspace
+                  </span>
+                </div>
+                <button
+                  onClick={() => setActiveWorkspaceRaw(rawCode)}
+                  className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold shadow-md transition"
+                >
+                  Open in IDE Workspace
+                </button>
+              </div>
+              <p className="text-xs text-zinc-400">
+                Interactive project workspace with file tree, editor, and live sandbox runner.
+              </p>
+            </div>
+          );
+        }
+
+        return (
+          <CodeBlock
+            language={match ? match[1] : ""}
+            value={rawCode}
+            onOpenSandbox={() =>
+              setActiveSandbox({
+                code: rawCode,
+                language: match ? match[1] : "html",
+              })
+            }
+          />
+        );
+      },
+    }),
+    [docTitle]
+  );
+
   // Check if content looks like a structured document, report, or proposal
   const isDocumentLike =
     isAssistant &&
@@ -125,22 +373,22 @@ function ChatMessageComponent({ message, isLast }: ChatMessageProps) {
   return (
     <div
       className={cn(
-        "group relative flex w-full gap-3.5 py-4 px-3 sm:px-5 transition-colors rounded-xl",
+        "group relative flex w-full gap-2.5 sm:gap-3.5 py-3.5 sm:py-4 px-2.5 sm:px-5 transition-colors rounded-xl",
         isUser ? "justify-end" : "justify-start hover:bg-slate-500/5"
       )}
     >
       {/* Assistant Avatar */}
       {isAssistant && (
-        <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center text-white shadow-sm shadow-sky-500/20 mt-0.5">
-          <Sparkles className="w-4 h-4" />
+        <div className="flex-shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center text-white shadow-sm shadow-sky-500/20 mt-0.5">
+          <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </div>
       )}
 
       {/* Message Body */}
       <div
         className={cn(
-          "flex flex-col min-w-0 max-w-[88%] sm:max-w-[80%]",
-          isUser && "items-end"
+          "flex flex-col min-w-0",
+          isUser ? "items-end max-w-[88%] sm:max-w-[80%]" : "flex-1 max-w-full sm:max-w-[86%] lg:max-w-[80%]"
         )}
       >
         {/* Author / Timestamp Header */}
@@ -239,9 +487,9 @@ function ChatMessageComponent({ message, isLast }: ChatMessageProps) {
           /* Assistant Response Box */
           <div className="w-full text-sm text-[var(--foreground)]">
             {/* EQ Emotional & Contextual Tone Badge */}
-            {isAssistant && message.content && message.content.length > 20 && (
+            {sentimentProfile && (
               <div className="mb-2">
-                <EmotionalBadge profile={analyzeMessageSentiment(message.content)} />
+                <EmotionalBadge profile={sentimentProfile} />
               </div>
             )}
 
@@ -322,272 +570,8 @@ function ChatMessageComponent({ message, isLast }: ChatMessageProps) {
             {message.content && (
               <div className="markdown-body">
                 <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  components={{
-                    p({ node, children, ...props }) {
-                      const hasBlockChild =
-                        node?.children?.some(
-                          (child: any) =>
-                            child.type === "element" &&
-                            (child.tagName === "img" ||
-                              child.tagName === "div" ||
-                              child.tagName === "pre" ||
-                              child.tagName === "table")
-                        ) ||
-                        React.Children.toArray(children).some(
-                          (child) =>
-                            React.isValidElement(child) &&
-                            (typeof child.type === "function" ||
-                              child.type === "div" ||
-                              child.type === "pre")
-                        );
-
-                      if (hasBlockChild) {
-                        return (
-                          <div className="mb-3 last:mb-0 leading-relaxed" {...props}>
-                            {children}
-                          </div>
-                        );
-                      }
-                      return (
-                        <p className="mb-3 last:mb-0 leading-relaxed" {...props}>
-                          {children}
-                        </p>
-                      );
-                    },
-                    pre({ children }) {
-                      return <>{children}</>;
-                    },
-                    img({ src, alt }) {
-                      if (!src) return null;
-                      return <ImageCard src={String(src)} alt={alt} />;
-                    },
-                    code({ className, children, ...props }) {
-                      const match = /language-(\w+)/.exec(className || "");
-                      const rawCode = String(children).replace(/\n$/, "");
-                      const isInline = !match && !String(children).includes("\n");
-
-                      if (isInline) {
-                        return (
-                          <code className={className} {...props}>
-                            {children}
-                          </code>
-                        );
-                      }
-
-                      if (match && (match[1] === "chart" || match[1] === "json")) {
-                        const chartConfig = parseChartCodeBlock(rawCode);
-                        if (chartConfig) {
-                          return <ChartRenderer chartData={chartConfig} />;
-                        }
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "handwritten" ||
-                          match[1] === "handwriting" ||
-                          match[1] === "handnote" ||
-                          match[1] === "cursive" ||
-                          match[1] === "notes")
-                      ) {
-                        const parsed = parseHandwrittenBlock(rawCode);
-                        return (
-                          <HandwrittenNoteCard
-                            initialText={parsed.text}
-                            initialPaper={parsed.paper}
-                            initialInk={parsed.ink}
-                            initialFont={parsed.font}
-                            initialTitle={parsed.title || docTitle}
-                          />
-                        );
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "slides" ||
-                          match[1] === "presentation" ||
-                          match[1] === "slidedeck" ||
-                          match[1] === "deck")
-                      ) {
-                        return (
-                          <SlideDeckViewer
-                            rawContent={rawCode}
-                            initialTitle={docTitle}
-                          />
-                        );
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "mindmap" ||
-                          match[1] === "ideatree" ||
-                          match[1] === "tree")
-                      ) {
-                        return (
-                          <MindMapViewer
-                            rawContent={rawCode}
-                            initialTitle={docTitle}
-                          />
-                        );
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "canvas" ||
-                          match[1] === "diagram" ||
-                          match[1] === "whiteboard" ||
-                          match[1] === "flowchart")
-                      ) {
-                        return (
-                          <InfiniteCanvas
-                            rawContent={rawCode}
-                            initialTitle={docTitle}
-                          />
-                        );
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "debate" ||
-                          match[1] === "experts" ||
-                          match[1] === "panel")
-                      ) {
-                        return (
-                          <DebateViewer
-                            rawContent={rawCode}
-                            initialTopic={docTitle}
-                          />
-                        );
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "python-repl" ||
-                          match[1] === "python-run" ||
-                          match[1] === "pyodide" ||
-                          match[1] === "repl")
-                      ) {
-                        return (
-                          <PythonSandbox
-                            initialCode={rawCode}
-                            title={docTitle}
-                          />
-                        );
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "flashcards" ||
-                          match[1] === "quiz" ||
-                          match[1] === "study" ||
-                          match[1] === "deck")
-                      ) {
-                        return (
-                          <FlashcardDeck
-                            rawContent={rawCode}
-                            initialTitle={docTitle}
-                          />
-                        );
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "meeting-summary" ||
-                          match[1] === "audio-summary" ||
-                          match[1] === "minutes")
-                      ) {
-                        return (
-                          <AudioMeetingViewer
-                            rawContent={rawCode}
-                            initialTitle={docTitle}
-                          />
-                        );
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "deep-research" ||
-                          match[1] === "research-report" ||
-                          match[1] === "research-paper")
-                      ) {
-                        return (
-                          <DeepResearchViewer
-                            rawContent={rawCode}
-                            initialTopic={docTitle}
-                          />
-                        );
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "agent-task" ||
-                          match[1] === "agent" ||
-                          match[1] === "autonomous-task")
-                      ) {
-                        return <AgentTaskViewer rawMarkdown={rawCode} />;
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "cognitive-stream" ||
-                          match[1] === "thought-stream" ||
-                          match[1] === "monologue")
-                      ) {
-                        return <CognitiveStreamViewer rawMarkdown={rawCode} defaultOpen={true} />;
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "document-inspect" ||
-                          match[1] === "doc-inspect" ||
-                          match[1] === "pdf-inspect")
-                      ) {
-                        return <DocumentInspectorViewer rawMarkdown={rawCode} />;
-                      }
-
-                      if (
-                        match &&
-                        (match[1] === "workspace" ||
-                          match[1] === "project-files" ||
-                          match[1] === "project-workspace")
-                      ) {
-                        return (
-                          <div className="my-3 p-4 rounded-2xl border border-blue-500/30 bg-blue-950/20 text-white space-y-2">
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <FileCode className="w-5 h-5 text-blue-400" />
-                                <span className="font-semibold text-xs text-blue-300">
-                                  Multi-File Project Workspace
-                                </span>
-                              </div>
-                              <button
-                                onClick={() => setActiveWorkspaceRaw(rawCode)}
-                                className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold shadow-md transition"
-                              >
-                                Open in IDE Workspace
-                              </button>
-                            </div>
-                            <p className="text-xs text-zinc-400">
-                              Interactive project workspace with file tree, editor, and live sandbox runner.
-                            </p>
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <CodeBlock
-                          language={match ? match[1] : ""}
-                          value={rawCode}
-                          onOpenSandbox={() =>
-                            setActiveSandbox({
-                              code: rawCode,
-                              language: match ? match[1] : "html",
-                            })
-                          }
-                        />
-                      );
-                    },
-                  }}
+                  remarkPlugins={REMARK_PLUGINS}
+                  components={markdownComponents}
                 >
                   {message.content}
                 </ReactMarkdown>
@@ -602,7 +586,7 @@ function ChatMessageComponent({ message, isLast }: ChatMessageProps) {
 
                 {/* Interactive Code Sandbox Modal Drawer */}
                 {activeSandbox && (
-                  <div className="fixed inset-4 sm:inset-10 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-6 animate-in fade-in">
+                  <div className="fixed inset-2 sm:inset-6 lg:inset-10 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-1 sm:p-4 animate-in fade-in">
                     <div className="w-full h-full max-w-5xl shadow-2xl rounded-2xl overflow-hidden">
                       <ArtifactViewer
                         code={activeSandbox.code}
@@ -624,9 +608,9 @@ function ChatMessageComponent({ message, isLast }: ChatMessageProps) {
                 )}
 
                 {/* Proactive Anticipated Follow-up Action Chips */}
-                {isAssistant && message.content && message.status !== "streaming" && isLast && (
+                {proactiveSuggestions && (
                   <ProactiveActionChips
-                    actions={generateProactiveSuggestions(message.content)}
+                    actions={proactiveSuggestions}
                     onActionClick={(prompt) => sendMessage(prompt)}
                   />
                 )}
@@ -728,7 +712,7 @@ function ChatMessageComponent({ message, isLast }: ChatMessageProps) {
 
                   {exportMenuOpen && (
                     <div
-                      className="absolute left-0 bottom-full mb-1 w-56 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-black/5 dark:ring-white/10"
+                      className="absolute right-0 sm:left-0 sm:right-auto bottom-full mb-1 w-56 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-black/5 dark:ring-white/10"
                       onMouseLeave={() => setExportMenuOpen(false)}
                     >
                       <button

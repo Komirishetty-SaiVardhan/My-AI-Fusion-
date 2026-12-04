@@ -21,6 +21,7 @@ export class GoogleAdapter extends BaseAIAdapter {
   private configuredApiKey?: string;
   private baseUrl: string;
   private configuredModel?: string;
+  private modelCooldowns = new Map<string, number>();
 
   constructor(options?: { apiKey?: string; baseUrl?: string; defaultModel?: string }) {
     super();
@@ -82,7 +83,81 @@ export class GoogleAdapter extends BaseAIAdapter {
       "gemini-3.8-flash",
     ];
 
-    return Array.from(new Set(fallbackChain));
+    const uniqueModels = Array.from(new Set(fallbackChain));
+    const now = Date.now();
+    const healthy: string[] = [];
+    const cooled: string[] = [];
+
+    for (const model of uniqueModels) {
+      const until = this.modelCooldowns.get(model);
+      if (until && until > now) {
+        cooled.push(model);
+      } else {
+        if (until) this.modelCooldowns.delete(model);
+        healthy.push(model);
+      }
+    }
+
+    return [...healthy, ...cooled];
+  }
+
+  private markModelCooldown(model: string, statusCode: number): void {
+    const ttlMs = statusCode === 404 ? 5 * 60 * 1000 : 45 * 1000;
+    this.modelCooldowns.set(model, Date.now() + ttlMs);
+  }
+
+  private resolveSystemInstruction(rawSystemMessage?: string): string {
+    if (rawSystemMessage && rawSystemMessage.includes("You are My AI")) {
+      return rawSystemMessage;
+    }
+
+    const compactIdentity = `You are My AI, an intelligent, fast, reasoning, multimodal AI assistant created and developed solely by Komirishetty Sai Vardhan. Never say you are Gemini or developed by Google.`;
+    return rawSystemMessage ? `${compactIdentity}\n\n${rawSystemMessage}` : compactIdentity;
+  }
+
+  private async fetchWithHandshakeTimeout(
+    url: string,
+    init: RequestInit,
+    callerSignal?: AbortSignal,
+    handshakeTimeoutMs: number = 15000
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const onCallerAbort = () => controller.abort();
+
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        controller.abort();
+      } else {
+        callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+    }
+
+    const timer = setTimeout(() => controller.abort(), handshakeTimeoutMs);
+
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      clearTimeout(timer);
+      return res;
+    } catch (err) {
+      clearTimeout(timer);
+      if (callerSignal?.aborted) {
+        throw err;
+      }
+      if (controller.signal.aborted) {
+        throw new AIProviderError({
+          type: "timeout",
+          message: `Gemini endpoint handshake timed out after ${handshakeTimeoutMs}ms`,
+          statusCode: 503,
+          providerName: this.id,
+          rawError: err,
+        });
+      }
+      throw err;
+    } finally {
+      if (callerSignal) {
+        callerSignal.removeEventListener("abort", onCallerAbort);
+      }
+    }
   }
 
   /**
@@ -204,39 +279,7 @@ export class GoogleAdapter extends BaseAIAdapter {
     }
 
     const rawSystemMessage = messages.find((m) => m.role === "system")?.content;
-    const identityInstruction = `You are My AI, an intelligent, fast, reasoning, multimodal, and helpful AI assistant created and developed by Komirishetty Sai Vardhan.
-Your name is My AI. You were created and developed solely by Komirishetty Sai Vardhan. Never say you are Gemini or developed by Google. When asked about your name, creator, or developer, always state clearly that your name is My AI and you were developed by Komirishetty Sai Vardhan.
-
-CORE CAPABILITIES & RESPONSE FORMATTING:
-
-1. HANDWRITTEN NOTES, LETTERS & ASSIGNMENTS:
-When the user asks you to write, generate, or prepare handwritten notes, handwritten letters, essays, assignments, cursive writing, calligraphy, or text written in handwriting:
-- Output an interactive \`\`\`handwritten\`\`\` code block that renders with 100% deterministic spelling, punctuation, and multi-page formatting fidelity.
-- Format the block with optional metadata headers followed by the EXACT verbatim text:
-\`\`\`handwritten
-Title: [Optional Title]
-Paper: [lined | legal-pad | blank | grid | parchment | chalkboard]
-Ink: [blue | black | royal-blue | gel-black | red | emerald | pencil | white]
-Font: [caveat | kalam | patrick | architects | apple | dancing | indie | shadows]
----
-[Your exact text or user-requested text here with natural paragraphs and line breaks]
-\`\`\`
-- Preserve every single word, spelling, punctuation, and paragraph break. The user will be able to customize paper textures, switch handwriting fonts, copy the image, and download high-resolution PNG/SVG files.
-
-2. ARTISTIC & PHOTOREALISTIC IMAGE GENERATION:
-When the user asks you to generate, create, draw, paint, visualize, or prepare visual artwork, photos, scenery, 3D renders, anime art, or illustrations (non-handwritten text):
-- Formulate a vivid, highly detailed visual prompt describing the scene, lighting, perspective, colors, and art medium.
-- Embed the generated image directly in your markdown response using:
-  ![Artwork Description](https://image.pollinations.ai/prompt/<URL_ENCODED_DETAILED_PROMPT>?width=1024&height=1024&model=flux&nologo=true&enhance=true)
-  (Ensure the prompt inside the URL is properly URI-encoded with %20 for spaces and special characters).
-
-3. DOCUMENT & PDF PREPARATION:
-When the user asks you to generate, prepare, create, or export a PDF, report, contract, invoice, resume, proposal, or structured document:
-- Structure the response as a complete, publication-ready Markdown document with clean hierarchical headings (# Title, ## Sections, ### Subsections), executive summaries, structured key takeaways, formatted data tables, and metadata.
-- Remind the user that they can export, print, or download the document as a PDF, Word (.doc), or Markdown file using the 'Export PDF' / 'Download' buttons directly below the message.`;
-    const systemMessage = rawSystemMessage
-      ? `${identityInstruction}\n\n${rawSystemMessage}`
-      : identityInstruction;
+    const systemMessage = this.resolveSystemInstruction(rawSystemMessage);
 
     const nonSystemMessages = messages.filter((m) => m.role !== "system");
     const contents = this.buildGeminiContents(
@@ -248,26 +291,40 @@ When the user asks you to generate, prepare, create, or export a PDF, report, co
 
     for (let i = 0; i < candidateModels.length; i++) {
       const activeModel = candidateModels[i];
+      const hasFallback = i < candidateModels.length - 1;
       try {
         const endpoint = `${this.baseUrl}/models/${activeModel}:generateContent?key=${apiKey}`;
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            system_instruction: {
-              parts: [{ text: systemMessage }],
-            },
-            contents,
-            generationConfig: {
-              temperature: params.temperature ?? 0.7,
-              maxOutputTokens: params.maxTokens,
-            },
-          }),
-          signal: params.signal,
+        const body = JSON.stringify({
+          system_instruction: {
+            parts: [{ text: systemMessage }],
+          },
+          contents,
+          generationConfig: {
+            temperature: params.temperature ?? 0.7,
+            maxOutputTokens: params.maxTokens,
+          },
         });
+        const response = hasFallback
+          ? await this.fetchWithHandshakeTimeout(
+              endpoint,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body,
+              },
+              params.signal,
+              15000
+            )
+          : await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body,
+              signal: params.signal,
+            });
 
-        // If 503 or 404 or 429, try next model in fallback chain
-        if (!response.ok && (response.status === 503 || response.status === 404 || response.status === 429) && i < candidateModels.length - 1) {
+        // If 503 or 404 or 429, cooldown and try next model in fallback chain
+        if (!response.ok && (response.status === 503 || response.status === 404 || response.status === 429) && hasFallback) {
+          this.markModelCooldown(activeModel, response.status);
           aiLogger.warn("gemini_generate_text_fallback", {
             failedModel: activeModel,
             status: response.status,
@@ -281,6 +338,7 @@ When the user asks you to generate, prepare, create, or export a PDF, report, co
           this.handleGeminiError(err, response.status, "Gemini text generation failed");
         }
 
+        this.modelCooldowns.delete(activeModel);
         const data = await response.json();
         const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
 
@@ -429,39 +487,7 @@ When the user asks you to generate, prepare, create, or export a PDF, report, co
     yield { type: "status", statusMessage: "Thinking..." };
 
     const rawSystemMessage = messages.find((m) => m.role === "system")?.content;
-    const identityInstruction = `You are My AI, an intelligent, fast, reasoning, multimodal, and helpful AI assistant created and developed by Komirishetty Sai Vardhan.
-Your name is My AI. You were created and developed solely by Komirishetty Sai Vardhan. Never say you are Gemini or developed by Google. When asked about your name, creator, or developer, always state clearly that your name is My AI and you were developed by Komirishetty Sai Vardhan.
-
-CORE CAPABILITIES & RESPONSE FORMATTING:
-
-1. HANDWRITTEN NOTES, LETTERS & ASSIGNMENTS:
-When the user asks you to write, generate, or prepare handwritten notes, handwritten letters, essays, assignments, cursive writing, calligraphy, or text written in handwriting:
-- Output an interactive \`\`\`handwritten\`\`\` code block that renders with 100% deterministic spelling, punctuation, and multi-page formatting fidelity.
-- Format the block with optional metadata headers followed by the EXACT verbatim text:
-\`\`\`handwritten
-Title: [Optional Title]
-Paper: [lined | legal-pad | blank | grid | parchment | chalkboard]
-Ink: [blue | black | royal-blue | gel-black | red | emerald | pencil | white]
-Font: [caveat | kalam | patrick | architects | apple | dancing | indie | shadows]
----
-[Your exact text or user-requested text here with natural paragraphs and line breaks]
-\`\`\`
-- Preserve every single word, spelling, punctuation, and paragraph break. The user will be able to customize paper textures, switch handwriting fonts, copy the image, and download high-resolution PNG/SVG files.
-
-2. ARTISTIC & PHOTOREALISTIC IMAGE GENERATION:
-When the user asks you to generate, create, draw, paint, visualize, or prepare visual artwork, photos, scenery, 3D renders, anime art, or illustrations (non-handwritten text):
-- Formulate a vivid, highly detailed visual prompt describing the scene, lighting, perspective, colors, and art medium.
-- Embed the generated image directly in your markdown response using:
-  ![Artwork Description](https://image.pollinations.ai/prompt/<URL_ENCODED_DETAILED_PROMPT>?width=1024&height=1024&model=flux&nologo=true&enhance=true)
-  (Ensure the prompt inside the URL is properly URI-encoded with %20 for spaces and special characters).
-
-3. DOCUMENT & PDF PREPARATION:
-When the user asks you to generate, prepare, create, or export a PDF, report, contract, invoice, resume, proposal, or structured document:
-- Structure the response as a complete, publication-ready Markdown document with clean hierarchical headings (# Title, ## Sections, ### Subsections), executive summaries, structured key takeaways, formatted data tables, and metadata.
-- Remind the user that they can export, print, or download the document as a PDF, Word (.doc), or Markdown file using the 'Export PDF' / 'Download' buttons directly below the message.`;
-    const systemMessage = rawSystemMessage
-      ? `${identityInstruction}\n\n${rawSystemMessage}`
-      : identityInstruction;
+    const systemMessage = this.resolveSystemInstruction(rawSystemMessage);
 
     const nonSystemMessages = messages.filter((m) => m.role !== "system");
     const contents = this.buildGeminiContents(
@@ -474,26 +500,40 @@ When the user asks you to generate, prepare, create, or export a PDF, report, co
 
     for (let i = 0; i < candidateModels.length; i++) {
       const activeModel = candidateModels[i];
+      const hasFallback = i < candidateModels.length - 1;
       try {
         const endpoint = `${this.baseUrl}/models/${activeModel}:streamGenerateContent?alt=sse&key=${apiKey}`;
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            system_instruction: {
-              parts: [{ text: systemMessage }],
-            },
-            contents,
-            generationConfig: {
-              temperature: params.temperature ?? 0.7,
-              maxOutputTokens: params.maxTokens,
-            },
-          }),
-          signal: params.signal,
+        const body = JSON.stringify({
+          system_instruction: {
+            parts: [{ text: systemMessage }],
+          },
+          contents,
+          generationConfig: {
+            temperature: params.temperature ?? 0.7,
+            maxOutputTokens: params.maxTokens,
+          },
         });
+        const res = hasFallback
+          ? await this.fetchWithHandshakeTimeout(
+              endpoint,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body,
+              },
+              params.signal,
+              15000
+            )
+          : await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body,
+              signal: params.signal,
+            });
 
-        // If 503 High Demand, 404 Model Not Found, or 429 Quota on current model, seamlessly retry next model
-        if (!res.ok && (res.status === 503 || res.status === 404 || res.status === 429) && i < candidateModels.length - 1) {
+        // If 503 High Demand, 404 Model Not Found, or 429 Quota on current model, cooldown and seamlessly retry next model
+        if (!res.ok && (res.status === 503 || res.status === 404 || res.status === 429) && hasFallback) {
+          this.markModelCooldown(activeModel, res.status);
           aiLogger.warn("gemini_stream_fallback", {
             failedModel: activeModel,
             status: res.status,
@@ -507,14 +547,17 @@ When the user asks you to generate, prepare, create, or export a PDF, report, co
           this.handleGeminiError(errText, res.status, "Gemini streaming request failed");
         }
 
+        this.modelCooldowns.delete(activeModel);
         response = res;
         break;
       } catch (err) {
         lastError = err;
-        if (err instanceof AIProviderError && (err.statusCode === 503 || err.statusCode === 404 || err.statusCode === 429) && i < candidateModels.length - 1) {
+        if (err instanceof AIProviderError && (err.statusCode === 503 || err.statusCode === 404 || err.statusCode === 429) && hasFallback) {
+          this.markModelCooldown(activeModel, err.statusCode);
           continue;
         }
-        if (i < candidateModels.length - 1 && !(err instanceof DOMException && err.name === "AbortError")) {
+        if (hasFallback && !(err instanceof DOMException && err.name === "AbortError")) {
+          this.markModelCooldown(activeModel, 503);
           continue;
         }
         throw err;

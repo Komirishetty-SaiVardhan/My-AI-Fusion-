@@ -162,8 +162,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   }, [isLoaded, userKey, storageKey]);
 
   // 2. PERSISTENCE: Save conversations and messages to localStorage & queue cloud sync
+  // Skip synchronous serialization while streaming to keep token rendering lag-free
   useEffect(() => {
-    if (!isHydratedRef.current || typeof window === "undefined") return;
+    if (!isHydratedRef.current || typeof window === "undefined" || isStreaming) return;
 
     try {
       const payload = {
@@ -230,6 +231,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     customInstructions,
     storageKey,
     userKey,
+    isStreaming,
   ]);
 
   const activeMessages = messagesByConversation[activeConversationId] || [];
@@ -361,58 +363,108 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         const reader = response.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
+        let pendingText = "";
+        let pendingReasoning = "";
+        let rafId: number | null = null;
 
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
+        const flushDeltas = () => {
+          if (!pendingText && !pendingReasoning) return;
+          const textChunk = pendingText;
+          const reasoningChunk = pendingReasoning;
+          pendingText = "";
+          pendingReasoning = "";
+          updateMessage(convId, assistantMessageId, (prev) => ({
+            ...prev,
+            reasoning: reasoningChunk ? (prev.reasoning || "") + reasoningChunk : prev.reasoning,
+            content: textChunk ? prev.content + textChunk : prev.content,
+            status: textChunk ? "streaming" : prev.status,
+          }));
+        };
 
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n\n");
-          buffer = lines.pop() || "";
+        const scheduleFlush = () => {
+          if (rafId !== null) return;
+          if (typeof requestAnimationFrame === "function") {
+            rafId = requestAnimationFrame(() => {
+              rafId = null;
+              flushDeltas();
+            });
+          } else {
+            flushDeltas();
+          }
+        };
 
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith("data:")) continue;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
 
-            const jsonStr = trimmed.replace(/^data:\s*/, "");
-            if (!jsonStr) continue;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n\r?\n/);
+            buffer = lines.pop() || "";
 
-            try {
-              const event: AIStreamEvent = JSON.parse(jsonStr);
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith("data:")) continue;
 
-              if (event.type === "status") {
-                const msg = event.message || "";
-                if (!msg || /gemini|openai|ollama|streaming from/i.test(msg)) {
-                  setActiveStatusMessage("Thinking...");
-                } else {
-                  setActiveStatusMessage(msg);
+              const jsonStr = trimmed.replace(/^data:\s*/, "");
+              if (!jsonStr) continue;
+
+              try {
+                const event: AIStreamEvent = JSON.parse(jsonStr);
+
+                if (event.type === "status") {
+                  const msg = event.message || "";
+                  if (!msg || /gemini|openai|ollama|streaming from/i.test(msg)) {
+                    setActiveStatusMessage("Thinking...");
+                  } else {
+                    setActiveStatusMessage(msg);
+                  }
+                } else if (event.type === "reasoning-delta") {
+                  if (event.delta) {
+                    pendingReasoning += event.delta;
+                    scheduleFlush();
+                  }
+                } else if (event.type === "text-delta") {
+                  if (event.delta) {
+                    pendingText += event.delta;
+                    scheduleFlush();
+                  }
+                } else if (event.type === "error") {
+                  if (rafId !== null && typeof cancelAnimationFrame === "function") {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                  }
+                  flushDeltas();
+                  updateMessage(convId, assistantMessageId, (prev) => ({
+                    ...prev,
+                    status: "error",
+                    error: event.error || "Generation error",
+                  }));
+                } else if (event.type === "done") {
+                  if (rafId !== null && typeof cancelAnimationFrame === "function") {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                  }
+                  flushDeltas();
+                  updateMessage(convId, assistantMessageId, (prev) => ({
+                    ...prev,
+                    status: prev.status === "error" ? "error" : "completed",
+                  }));
                 }
-              } else if (event.type === "reasoning-delta") {
-                updateMessage(convId, assistantMessageId, (prev) => ({
-                  ...prev,
-                  reasoning: (prev.reasoning || "") + (event.delta || ""),
-                }));
-              } else if (event.type === "text-delta") {
-                updateMessage(convId, assistantMessageId, (prev) => ({
-                  ...prev,
-                  content: prev.content + (event.delta || ""),
-                  status: "streaming",
-                }));
-              } else if (event.type === "error") {
-                updateMessage(convId, assistantMessageId, (prev) => ({
-                  ...prev,
-                  status: "error",
-                  error: event.error || "Generation error",
-                }));
-              } else if (event.type === "done") {
-                updateMessage(convId, assistantMessageId, (prev) => ({
-                  ...prev,
-                  status: prev.status === "error" ? "error" : "completed",
-                }));
+              } catch {
+                // Ignore malformed JSON chunks
               }
-            } catch {
-              // Ignore malformed JSON chunks
             }
+          }
+
+          if (rafId !== null && typeof cancelAnimationFrame === "function") {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          flushDeltas();
+        } finally {
+          if (rafId !== null && typeof cancelAnimationFrame === "function") {
+            cancelAnimationFrame(rafId);
           }
         }
       } catch (err: unknown) {
@@ -485,12 +537,24 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
-      // Prepare context window payload
+      // Prepare context window payload (tighter in fast mode; strip old base64 attachment blobs)
+      const effectiveMode = options?.mode || selectedMode;
+      const historyLimit = effectiveMode === "fast" ? 6 : 12;
       const currentList = messagesByConversation[activeConversationId] || [];
-      const historyPayload = currentList
+      const recentCompleted = currentList
         .filter((m) => m.status === "completed" || m.status === "stopped")
-        .slice(-12)
-        .map((m) => ({ role: m.role, content: m.content, attachments: m.attachments }));
+        .slice(-historyLimit);
+
+      const historyPayload = recentCompleted.map((m, idx) => ({
+        role: m.role,
+        content: m.content,
+        attachments:
+          idx >= recentCompleted.length - 2
+            ? m.attachments
+            : m.attachments?.map((a) =>
+                a.url?.startsWith("data:") ? { ...a, url: "" } : a
+              ),
+      }));
 
       const payload = [
         ...historyPayload,
@@ -499,7 +563,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
       await executeStream(activeConversationId, assistantMsgId, payload, options);
     },
-    [activeConversationId, isStreaming, messagesByConversation, executeStream]
+    [activeConversationId, isStreaming, messagesByConversation, executeStream, selectedMode]
   );
 
   const regenerateResponse = useCallback(
@@ -553,10 +617,16 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         error: undefined,
       }));
 
-      const payload = userContext.map((m) => ({
+      const recentContext = userContext.slice(-12);
+      const payload = recentContext.map((m, idx) => ({
         role: m.role,
         content: m.content,
-        attachments: m.attachments,
+        attachments:
+          idx >= recentContext.length - 2
+            ? m.attachments
+            : m.attachments?.map((a) =>
+                a.url?.startsWith("data:") ? { ...a, url: "" } : a
+              ),
       }));
       await executeStream(activeConversationId, assistantMsgId, payload);
     },

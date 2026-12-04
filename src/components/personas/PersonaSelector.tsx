@@ -80,20 +80,20 @@ export function PersonaSelector({
       {/* Selector Trigger Button */}
       <button
         onClick={() => setIsOpen((prev) => !prev)}
-        className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--muted)] text-[var(--foreground)] text-xs font-medium transition-all shadow-sm cursor-pointer"
+        className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--muted)] text-[var(--foreground)] text-xs font-medium transition-all shadow-sm cursor-pointer"
         title="Switch AI Persona & Assistant Style"
       >
         <span className="text-sm">{selectedPersona.avatar}</span>
-        <span className="truncate max-w-[110px] sm:max-w-[140px] text-[11px] font-semibold">
+        <span className="truncate max-w-[68px] sm:max-w-[140px] text-[11px] font-semibold">
           {selectedPersona.name}
         </span>
-        <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
+        <ChevronDown className="w-3 h-3 opacity-60 ml-0.5 flex-shrink-0" />
       </button>
 
       {/* Dropdown Menu */}
       {isOpen && (
         <div
-          className="absolute left-0 top-full mt-1.5 w-72 sm:w-80 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-black/5 dark:ring-white/10"
+          className="absolute right-0 top-full mt-1.5 w-[min(20rem,calc(100vw-1rem))] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-black/5 dark:ring-white/10"
         >
           <div className="px-2 py-1.5 flex items-center justify-between border-b border-[var(--border)] mb-1">
             <span className="text-[11px] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">
@@ -155,7 +155,7 @@ export function PersonaSelector({
       {/* Custom Persona Modal */}
       {showCustomModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl p-5 animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl p-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-[var(--border)] mb-4">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-sky-500/10 text-sky-500 flex items-center justify-center">

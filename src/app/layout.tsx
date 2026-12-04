@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import { ThemeProvider } from "@/context/ThemeContext";
@@ -21,6 +21,12 @@ export const metadata: Metadata = {
     "An AI assistant platform designed for high performance, deep reasoning, web research, code synthesis, and an effortless user experience.",
 };
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -28,9 +34,16 @@ export default function RootLayout({
 }>) {
   return (
     <ClerkProvider
+      unsafe_disableDevelopmentModeConsoleWarning
       appearance={{
         variables: {
           colorPrimary: "#0ea5e9",
+        },
+        options: {
+          unsafe_disableDevelopmentModeWarnings: true,
+        },
+        elements: {
+          footer: { display: "none" },
         },
       }}
     >

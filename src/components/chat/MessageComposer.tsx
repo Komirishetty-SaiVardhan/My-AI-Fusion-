@@ -296,7 +296,7 @@ export function MessageComposer() {
   };
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 pb-4 sm:pb-6">
+    <div className="w-full max-w-4xl mx-auto px-2.5 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-6">
       {/* Hidden Multi-format File Input */}
       <input
         ref={fileInputRef}
@@ -427,14 +427,14 @@ export function MessageComposer() {
           }
           rows={1}
           disabled={isStreaming}
-          className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-sm text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:outline-none max-h-[180px] leading-relaxed"
+          className="w-full resize-none bg-transparent px-3.5 sm:px-4 pt-3.5 pb-2 text-base sm:text-sm text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:outline-none max-h-[180px] leading-relaxed"
           style={{ minHeight: "44px" }}
         />
 
         {/* Toolbar & Controls Bar */}
-        <div className="flex items-center justify-between px-3 pb-2.5 pt-1 text-xs select-none">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 sm:px-3 pb-2.5 pt-1 text-xs select-none">
           {/* Mode Selector Badges */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+          <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar py-0.5 max-w-full">
             {/* Auto Mode (Default) */}
             <button
               type="button"
@@ -511,7 +511,7 @@ export function MessageComposer() {
           </div>
 
           {/* Right Composer Actions */}
-          <div className="flex items-center gap-1.5 ml-2">
+          <div className="flex items-center gap-1 sm:gap-1.5 ml-auto">
             {/* Prompt Enhancer (Magic Wand) */}
             {input.trim() && (
               <button
@@ -633,10 +633,11 @@ export function MessageComposer() {
       </div>
 
       {/* Helper text */}
-      <div className="flex items-center justify-between mt-2 px-1 text-[11px] text-[var(--muted-foreground)] select-none">
-        <span>
+      <div className="flex items-center justify-between mt-1.5 sm:mt-2 px-1 text-[11px] text-[var(--muted-foreground)] select-none">
+        <span className="hidden sm:inline">
           <kbd className="font-sans px-1 py-0.5 rounded bg-[var(--muted)] border border-[var(--border)] text-[10px]">Enter</kbd> to send, <kbd className="font-sans px-1 py-0.5 rounded bg-[var(--muted)] border border-[var(--border)] text-[10px]">Shift+Enter</kbd> for new line
         </span>
+        <span className="sm:hidden">⚡ Auto Mode: Smart Research & Reasoning</span>
         <span className="hidden sm:inline">⚡ Auto Mode: Automatic Research & Reasoning</span>
       </div>
 

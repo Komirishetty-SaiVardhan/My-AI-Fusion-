@@ -99,6 +99,12 @@ body {
   background: rgba(148, 163, 184, 0.3);
 }
 
+/* Hide Clerk branding footer & development mode labels */
+.cl-footer,
+.cl-footerPages {
+  display: none !important;
+}
+
 /* Streaming cursor animation */
 @keyframes blink {
   0%, 100% { opacity: 1; }
@@ -130,6 +136,17 @@ body {
 .markdown-body {
   line-height: 1.7;
   font-size: 0.95rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 .markdown-body p {

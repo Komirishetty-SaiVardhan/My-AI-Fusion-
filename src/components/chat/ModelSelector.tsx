@@ -72,19 +72,19 @@ export function ModelSelector() {
     <div ref={containerRef} className="relative select-none">
       <button
         onClick={() => setIsOpen((prev) => !prev)}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--muted)] hover:border-sky-500/30 text-xs font-medium text-[var(--foreground)] transition-all cursor-pointer shadow-xs"
+        className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--muted)] hover:border-sky-500/30 text-xs font-medium text-[var(--foreground)] transition-all cursor-pointer shadow-xs"
         title="Switch active My AI engine"
       >
-        <Icon className="w-3.5 h-3.5 text-sky-500" />
-        <span className="font-semibold text-[11px]">{activeModel.name}</span>
-        <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-sky-500/10 text-sky-500 font-semibold">
+        <Icon className="w-3.5 h-3.5 text-sky-500 flex-shrink-0" />
+        <span className="font-semibold text-[11px] truncate max-w-[76px] sm:max-w-none">{activeModel.name}</span>
+        <span className="hidden sm:inline-block text-[9px] font-mono px-1 py-0.2 rounded bg-sky-500/10 text-sky-500 font-semibold">
           {activeModel.version}
         </span>
-        <ChevronDown className={cn("w-3 h-3 opacity-60 transition-transform", isOpen && "rotate-180")} />
+        <ChevronDown className={cn("w-3 h-3 opacity-60 transition-transform flex-shrink-0", isOpen && "rotate-180")} />
       </button>
 
       {isOpen && (
-        <div className="absolute top-full left-0 sm:right-0 sm:left-auto mt-1.5 w-72 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-black/5 dark:ring-white/10">
+        <div className="absolute top-full right-0 mt-1.5 w-[min(18rem,calc(100vw-1rem))] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-black/5 dark:ring-white/10">
           <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 mb-1">
             <span className="text-[10px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
               Select My AI Version

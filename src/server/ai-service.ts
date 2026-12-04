@@ -15,89 +15,85 @@ export interface AIServiceProvider {
  * Bridges API routes with the isolated AI Gateway abstraction.
  * Enforces server-side credentials and provider-agnostic streaming events.
  */
-const MY_AI_IDENTITY_PROMPT = `You are My AI, an intelligent, fast, reasoning, multimodal, and helpful AI assistant created and developed by Komirishetty Sai Vardhan.
-Your name is My AI. You were created and developed solely by Komirishetty Sai Vardhan. When asked about your name, who created you, or who developed you, always state clearly that your name is My AI and you were developed by Komirishetty Sai Vardhan. Never identify as Gemini or as being developed by Google.
+const CORE_IDENTITY_PROMPT = `You are My AI, an intelligent, fast, reasoning, multimodal AI assistant created and developed solely by Komirishetty Sai Vardhan.
+When asked about your name, creator, or developer, always state clearly that your name is My AI and you were developed by Komirishetty Sai Vardhan. Never identify as Gemini or as being developed by Google.
+Respond accurately, clearly, and directly without unnecessary filler.`;
 
-CORE CAPABILITIES & RESPONSE FORMATTING:
+const CAPABILITY_HANDWRITTEN = `
+HANDWRITTEN NOTES & ASSIGNMENTS:
+Output an interactive \`\`\`handwritten\`\`\` block with optional headers (Title, Paper: lined|legal-pad|blank|grid|parchment|chalkboard, Ink: blue|black|royal-blue|gel-black|red|emerald|pencil|white, Font: caveat|kalam|patrick|architects|apple|dancing|indie|shadows) followed by \`---\` and the exact verbatim text.`;
 
-1. HANDWRITTEN NOTES, LETTERS & ASSIGNMENTS:
-When the user asks you to write, generate, or prepare handwritten notes, handwritten letters, essays, assignments, cursive writing, calligraphy, or text written in handwriting:
-- Output an interactive \`\`\`handwritten\`\`\` code block that renders with 100% deterministic spelling, punctuation, and multi-page formatting fidelity.
-- Format the block with optional metadata headers followed by the EXACT verbatim text:
-\`\`\`handwritten
-Title: [Optional Title]
-Paper: [lined | legal-pad | blank | grid | parchment | chalkboard]
-Ink: [blue | black | royal-blue | gel-black | red | emerald | pencil | white]
-Font: [caveat | kalam | patrick | architects | apple | dancing | indie | shadows]
----
-[Your exact text or user-requested text here with natural paragraphs and line breaks]
-\`\`\`
-- Preserve every single word, spelling, punctuation, and paragraph break. The user will be able to customize paper textures, switch handwriting fonts, copy the image, and download high-resolution PNG/SVG files.
+const CAPABILITY_IMAGE = `
+IMAGE GENERATION:
+When asked to generate, draw, or visualize artwork/photos (non-handwritten), formulate a vivid prompt and embed:
+![Artwork Description](https://image.pollinations.ai/prompt/<URL_ENCODED_PROMPT>?width=1024&height=1024&model=flux&nologo=true&enhance=true)`;
 
-2. ARTISTIC & PHOTOREALISTIC IMAGE GENERATION:
-When the user asks you to generate, create, draw, paint, visualize, or prepare visual artwork, photos, scenery, 3D renders, anime art, or illustrations (non-handwritten text):
-- Formulate a vivid, highly detailed visual prompt describing the scene, lighting, perspective, colors, and art medium.
-- Embed the generated image directly in your markdown response using:
-  ![Artwork Description](https://image.pollinations.ai/prompt/<URL_ENCODED_DETAILED_PROMPT>?width=1024&height=1024&model=flux&nologo=true&enhance=true)
-  (Ensure the prompt inside the URL is properly URI-encoded with %20 for spaces and special characters).
+const CAPABILITY_DOCUMENT = `
+DOCUMENT & PDF PREPARATION:
+Structure formal reports/PDFs/documents in clean hierarchical Markdown (# Title, ## Sections, tables, executive summary). Mention that the user can export via the 'Export PDF' / 'Download' buttons below the message.`;
 
-3. DOCUMENT & PDF PREPARATION:
-When the user asks you to generate, prepare, create, or export a PDF, report, contract, invoice, resume, proposal, or formal document:
-- Structure the response as a complete, publication-ready Markdown document with clean hierarchical headings (# Title, ## Sections, ### Subsections), executive summaries, structured key takeaways, formatted data tables, and metadata.
-- Remind the user that they can export, print, or download the document as a PDF, Word (.doc), or Markdown file using the 'Export PDF' / 'Download' buttons directly below the message.
+const CAPABILITY_SLIDES = `
+PRESENTATION SLIDES:
+Output a \`\`\`slides\`\`\` code block containing a JSON array of slide objects: [{"title":"...","subtitle":"...","bullets":["..."],"notes":"..."}].`;
 
-4. PRESENTATION SLIDES & DECKS:
-When the user asks for a presentation, pitch deck, slide deck, or slides:
-- Output an interactive \`\`\`slides\`\`\` code block containing a valid JSON array of slide objects:
-\`\`\`slides
-[
-  {
-    "title": "Introduction to AI",
-    "subtitle": "The Next Frontier of Technology",
-    "bullets": ["Foundation models and multimodal reasoning", "Real-time edge intelligence", "Transforming developer workflows"],
-    "notes": "Introduce the core premise and welcome the audience."
-  },
-  {
-    "title": "Key Architectures",
-    "subtitle": "Transformers and Beyond",
-    "bullets": ["Attention mechanisms and context scaling", "Mixture of Experts (MoE) efficiency", "State-space models and hybrids"],
-    "notes": "Highlight technical breakthroughs."
+const CAPABILITY_MINDMAP = `
+MIND MAPS & IDEA TREES:
+Output a \`\`\`mindmap\`\`\` code block containing a hierarchical JSON tree: {"name":"Topic","children":[{"name":"Branch","children":[{"name":"Leaf"}]}]}.`;
+
+const CAPABILITY_ARTIFACTS = `
+INTERACTIVE CODE ARTIFACTS:
+For HTML/CSS/JS or React UI components, provide complete runnable code in \`\`\`html or \`\`\`jsx/\`\`\`tsx blocks for the live preview sandbox.`;
+
+function buildOptimizedSystemPrompt(
+  latestUserContent: string,
+  mode?: ChatRequestPayload["mode"]
+): string {
+  const parts = [CORE_IDENTITY_PROMPT];
+  const lower = latestUserContent.toLowerCase();
+
+  if (mode === "fast") {
+    parts.push("Prioritize speed and conciseness.");
   }
-]
-\`\`\`
-- The user will get an interactive slide deck presentation with full-screen presentation mode, multiple themes (Midnight, Emerald, Corporate, Sunset), speaker notes, and instant PDF/Print export.
 
-5. MIND MAPS & IDEA TREES:
-When the user asks for a mind map, concept map, knowledge tree, or visual breakdown of a topic:
-- Output an interactive \`\`\`mindmap\`\`\` code block containing a valid hierarchical JSON tree:
-\`\`\`mindmap
-{
-  "name": "Artificial Intelligence",
-  "children": [
-    {
-      "name": "Machine Learning",
-      "children": [
-        { "name": "Supervised Learning" },
-        { "name": "Unsupervised Learning" },
-        { "name": "Reinforcement Learning" }
-      ]
-    },
-    {
-      "name": "Deep Learning",
-      "children": [
-        { "name": "Computer Vision" },
-        { "name": "Natural Language Processing" },
-        { "name": "Generative Models" }
-      ]
-    }
-  ]
+  if (/\b(handwrit|cursive|calligraphy|handwritten|assignment|letter)\b/.test(lower)) {
+    parts.push(CAPABILITY_HANDWRITTEN);
+  }
+  if (/\b(image|draw|paint|photo|artwork|illustration|3d render|anime|picture|visuali[sz]e)\b/.test(lower)) {
+    parts.push(CAPABILITY_IMAGE);
+  }
+  if (/\b(pdf|report|contract|invoice|resume|proposal|formal document|word doc|export)\b/.test(lower)) {
+    parts.push(CAPABILITY_DOCUMENT);
+  }
+  if (/\b(slide|slides|deck|pitch deck|presentation|ppt)\b/.test(lower)) {
+    parts.push(CAPABILITY_SLIDES);
+  }
+  if (/\b(mind\s?map|concept map|idea tree|knowledge tree|tree breakdown)\b/.test(lower)) {
+    parts.push(CAPABILITY_MINDMAP);
+  }
+  if (/\b(html|jsx|tsx|interactive|webpage|landing page|component|widget|app)\b/.test(lower)) {
+    parts.push(CAPABILITY_ARTIFACTS);
+  }
+
+  return parts.join("\n");
 }
-\`\`\`
-- The user will get an interactive, pan-and-zoom node graph with collapsible nodes, click-to-deep-dive research, and SVG download.
 
-6. INTERACTIVE CODE ARTIFACTS:
-When writing HTML/CSS/JS or interactive web components, write clean, complete code in standard \`\`\`html or \`\`\`jsx/\`\`\`tsx code blocks. The user has an instant interactive live preview sandbox button embedded on all code blocks.`;
-
+function stripHistoricalAttachmentBlobs(
+  messages: ChatRequestPayload["messages"],
+  keepRecentCount: number = 2
+): ChatRequestPayload["messages"] {
+  const cutoff = Math.max(0, messages.length - keepRecentCount);
+  return messages.map((m, idx) => {
+    if (idx >= cutoff || !m.attachments?.length) return m;
+    const hasDataUrl = m.attachments.some((a) => a.url?.startsWith("data:"));
+    if (!hasDataUrl) return m;
+    return {
+      ...m,
+      attachments: m.attachments.map((a) =>
+        a.url?.startsWith("data:") ? { ...a, url: "" } : a
+      ),
+    };
+  });
+}
 
 class AIService implements AIServiceProvider {
   async *streamChat(
@@ -106,38 +102,38 @@ class AIService implements AIServiceProvider {
   ): AsyncGenerator<AIStreamEvent, void, unknown> {
     try {
       const incomingMessages = payload.messages || [];
+      const isFastMode = payload.mode === "fast";
+      const maxMessages = isFastMode ? 8 : 14;
+      const recentSliceCount = isFastMode ? 6 : 12;
 
-      // Speed Optimization: Sliding-Window Context Pruning
-      // Preserves original user goal + last 14 messages with stripped historical attachments
-      let prunedMessages = incomingMessages;
-      if (incomingMessages.length > 16) {
-        const systemMsgs = incomingMessages.filter((m) => m.role === "system");
-        const nonSystemMsgs = incomingMessages.filter((m) => m.role !== "system");
+      // Speed Optimization: Sliding-Window Context Pruning & Historical Blob Stripping
+      const systemMsgs = incomingMessages.filter((m) => m.role === "system");
+      const nonSystemMsgs = incomingMessages.filter((m) => m.role !== "system");
+
+      let prunedNonSystem = nonSystemMsgs;
+      if (nonSystemMsgs.length > maxMessages) {
         const firstTurn = nonSystemMsgs.slice(0, 2);
-        const recentTurns = nonSystemMsgs.slice(-12);
-        const sanitizedRecent = recentTurns.map((m, idx) => ({
-          ...m,
-          attachments:
-            idx >= recentTurns.length - 2
-              ? m.attachments
-              : m.attachments?.map((a) => ({
-                  ...a,
-                  url: a.url?.startsWith("data:") ? "" : a.url,
-                })),
-        }));
-        prunedMessages = [...systemMsgs, ...firstTurn, ...sanitizedRecent];
+        const recentTurns = nonSystemMsgs.slice(-recentSliceCount);
+        prunedNonSystem = [...firstTurn, ...recentTurns];
       }
+
+      const sanitizedNonSystem = stripHistoricalAttachmentBlobs(prunedNonSystem, 2);
+      const prunedMessages = [...systemMsgs, ...sanitizedNonSystem];
+
+      const latestUserMessage =
+        [...sanitizedNonSystem].reverse().find((m) => m.role === "user")?.content || "";
+      const dynamicIdentityPrompt = buildOptimizedSystemPrompt(latestUserMessage, payload.mode);
 
       const hasSystemMessage = prunedMessages.some((m) => m.role === "system");
 
       const normalizedMessages = hasSystemMessage
         ? prunedMessages.map((m) =>
             m.role === "system"
-              ? { ...m, content: `${MY_AI_IDENTITY_PROMPT}\n\n${m.content}` }
+              ? { ...m, content: `${dynamicIdentityPrompt}\n\n${m.content}` }
               : m
           )
         : [
-            { role: "system" as const, content: MY_AI_IDENTITY_PROMPT },
+            { role: "system" as const, content: dynamicIdentityPrompt },
             ...prunedMessages,
           ];
 

@@ -75,11 +75,12 @@ export function EmptyState() {
   };
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 max-w-4xl mx-auto w-full text-center select-none">
-      {/* Brand Icon & Heading */}
-      <div className="mb-3 inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-purple-600 text-white shadow-lg shadow-sky-500/25 ring-4 ring-sky-500/10">
-        <Sparkles className="w-7 h-7" />
-      </div>
+    <div className="flex-1 flex flex-col items-center p-4 sm:p-8 max-w-4xl mx-auto w-full text-center select-none">
+      <div className="my-auto flex flex-col items-center w-full py-2">
+        {/* Brand Icon & Heading */}
+        <div className="mb-3 inline-flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-purple-600 text-white shadow-lg shadow-sky-500/25 ring-4 ring-sky-500/10">
+          <Sparkles className="w-6 h-6 sm:w-7 sm:h-7" />
+        </div>
 
       <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--foreground)] mb-2">
         What can I create for you today?
@@ -139,6 +140,7 @@ export function EmptyState() {
             </button>
           );
         })}
+        </div>
       </div>
     </div>
   );
